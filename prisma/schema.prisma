@@ -1,0 +1,318 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth (Better Auth compatible) ───────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions      Session[]
+  accounts      Account[]
+  memberships   OrganizationMember[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([identifier, value])
+}
+
+// ─── Organizations ────────────────────────────────────────────────────────────
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  logo      String?
+  plan      Plan     @default(FREE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  OrganizationMember[]
+  projects Project[]
+  apiKeys  ApiKey[]
+}
+
+model OrganizationMember {
+  id             String     @id @default(cuid())
+  role           MemberRole @default(MEMBER)
+  userId         String
+  organizationId String
+  createdAt      DateTime   @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+// ─── Projects & Suites ───────────────────────────────────────────────────────
+
+model Project {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String
+  description    String?
+  organizationId String
+  repoUrl        String?
+  defaultBrowser Browser  @default(CHROMIUM)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  suites       Suite[]
+  executions   Execution[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model Suite {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  projectId   String
+  filePath    String?
+  tags        String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  executions Execution[]
+  schedules  Schedule[]
+
+  @@index([projectId])
+}
+
+// ─── Executions ──────────────────────────────────────────────────────────────
+
+model Execution {
+  id            String          @id @default(cuid())
+  status        ExecutionStatus @default(PENDING)
+  projectId     String
+  suiteId       String?
+  browser       Browser         @default(CHROMIUM)
+  triggeredBy   TriggerType     @default(MANUAL)
+  workerId      String?
+  lastHeartbeat DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  duration      Int? // milliseconds
+  totalTests    Int             @default(0)
+  passedTests   Int             @default(0)
+  failedTests   Int             @default(0)
+  skippedTests  Int             @default(0)
+  flakyTests    Int             @default(0)
+  error         String?
+  metadata      Json?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  suite       Suite?         @relation(fields: [suiteId], references: [id])
+  logs        ExecutionLog[]
+  artifacts   Artifact[]
+  testResults TestResult[]
+
+  @@index([projectId, status])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([status, lastHeartbeat])
+}
+
+model ExecutionLog {
+  id          String   @id @default(cuid())
+  executionId String
+  level       LogLevel @default(INFO)
+  message     String
+  timestamp   DateTime @default(now())
+  metadata    Json?
+
+  execution Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, timestamp])
+}
+
+model Artifact {
+  id          String       @id @default(cuid())
+  executionId String
+  type        ArtifactType
+  name        String
+  r2Key       String       @unique
+  size        Int // bytes
+  mimeType    String
+  testName    String?
+  createdAt   DateTime     @default(now())
+
+  execution Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, type])
+}
+
+model TestResult {
+  id          String     @id @default(cuid())
+  executionId String
+  name        String
+  suiteName   String?
+  status      TestStatus
+  duration    Int // milliseconds
+  error       String?
+  stackTrace  String?
+  retries     Int        @default(0)
+  filePath    String?
+  line        Int?
+  createdAt   DateTime   @default(now())
+
+  execution Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, status])
+}
+
+// ─── Scheduling ──────────────────────────────────────────────────────────────
+
+model Schedule {
+  id        String   @id @default(cuid())
+  suiteId   String
+  cronExpr  String
+  browser   Browser  @default(CHROMIUM)
+  enabled   Boolean  @default(true)
+  timezone  String   @default("UTC")
+  lastRunAt DateTime?
+  nextRunAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  suite Suite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+}
+
+// ─── API Keys ─────────────────────────────────────────────────────────────────
+
+model ApiKey {
+  id             String    @id @default(cuid())
+  name           String
+  keyHash        String    @unique // bcrypt hash of the actual key
+  prefix         String // first 8 chars for display: "otk_xxxx..."
+  organizationId String
+  scopes         String[]  @default(["executions:write", "executions:read"])
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ExecutionStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  PASSED
+  FAILED
+  CANCELLED
+  TIMEOUT
+  ERROR
+}
+
+enum Browser {
+  CHROMIUM
+  FIREFOX
+  WEBKIT
+}
+
+enum LogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+enum ArtifactType {
+  SCREENSHOT
+  VIDEO
+  TRACE
+  REPORT
+}
+
+enum TestStatus {
+  PASSED
+  FAILED
+  SKIPPED
+  FLAKY
+}
+
+enum TriggerType {
+  MANUAL
+  SCHEDULED
+  API
+  WEBHOOK
+}
