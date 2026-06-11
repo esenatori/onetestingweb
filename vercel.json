@@ -6,10 +6,6 @@
     "DATABASE_URL": "@ontesting-database-url",
     "BETTER_AUTH_SECRET": "@ontesting-auth-secret",
     "BETTER_AUTH_URL": "@ontesting-app-url",
-    "CLOUDFLARE_ACCOUNT_ID": "@ontesting-cf-account-id",
-    "R2_ACCESS_KEY_ID": "@ontesting-r2-key-id",
-    "R2_SECRET_ACCESS_KEY": "@ontesting-r2-secret",
-    "R2_BUCKET_NAME": "@ontesting-r2-bucket",
     "WORKER_SECRET": "@ontesting-worker-secret"
   }
 }

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ExecutionStatusBadge } from "@/components/executions/execution-status-badge";
-import { getDownloadUrl } from "@/lib/r2";
 import { formatMs, calcPassRate } from "@/lib/utils";
 import { format } from "date-fns";
 import {
@@ -59,12 +58,10 @@ export default async function ExecutionPage({ params }: Props) {
   });
   if (!membership) redirect("/");
 
-  const artifactsWithUrls = await Promise.all(
-    execution.artifacts.map(async (a) => ({
-      ...a,
-      url: await getDownloadUrl(a.r2Key),
-    })),
-  );
+  const artifactsWithUrls = execution.artifacts.map((a) => ({
+    ...a,
+    url: a.storageUrl,
+  }));
 
   const passRate = calcPassRate(execution.passedTests, execution.totalTests);
 

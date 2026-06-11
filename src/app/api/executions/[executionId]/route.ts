@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireOrgAccess } from "@/lib/api";
-import { getDownloadUrl } from "@/lib/r2";
 
 export async function GET(
   req: NextRequest,
@@ -27,15 +26,6 @@ export async function GET(
   const result = await requireOrgAccess(req, execution.project.organizationId);
   if (!result.ok) return result.response;
 
-  // Attach signed URLs to artifacts
-  const artifactsWithUrls = await Promise.all(
-    execution.artifacts.map(async (a) => ({
-      ...a,
-      url: await getDownloadUrl(a.r2Key),
-    })),
-  );
-
-  return NextResponse.json({
-    data: { ...execution, artifacts: artifactsWithUrls },
-  });
+  // storageUrl is a public Vercel Blob URL — no signing needed
+  return NextResponse.json({ data: execution });
 }

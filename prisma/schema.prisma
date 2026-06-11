@@ -190,7 +190,7 @@ model Artifact {
   executionId String
   type        ArtifactType
   name        String
-  r2Key       String       @unique
+  storageUrl  String       @unique
   size        Int // bytes
   mimeType    String
   testName    String?

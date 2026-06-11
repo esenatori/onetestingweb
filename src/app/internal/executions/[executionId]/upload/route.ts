@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireWorkerAuth } from "@/lib/api";
-import { buildR2Key, getUploadUrl } from "@/lib/r2";
+import { uploadArtifact } from "@/lib/storage";
+import type { ArtifactType } from "@prisma/client";
 
-const schema = z.object({
-  type: z.enum(["SCREENSHOT", "VIDEO", "TRACE", "REPORT"]),
-  name: z.string().max(255),
-  mimeType: z.string(),
-  size: z.number().int().positive(),
-  testName: z.string().optional(),
-});
+const VALID_TYPES = ["SCREENSHOT", "VIDEO", "TRACE", "REPORT"];
 
 export async function POST(
   req: NextRequest,
@@ -20,33 +14,49 @@ export async function POST(
   if (denied) return denied;
 
   const { executionId } = await params;
-  const body = await req.json().catch(() => null);
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
-  }
 
   const execution = await db.execution.findUnique({
     where: { id: executionId },
-    include: { project: true },
+    select: { id: true },
   });
   if (!execution) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const { type, name, mimeType, size, testName } = parsed.data;
-  const r2Key = buildR2Key(
-    execution.project.organizationId,
-    execution.projectId,
+  const formData = await req.formData().catch(() => null);
+  if (!formData) {
+    return NextResponse.json({ error: "Expected multipart/form-data" }, { status: 400 });
+  }
+
+  const file = formData.get("file") as File | null;
+  const type = formData.get("type") as string | null;
+  const testName = formData.get("testName") as string | null;
+
+  if (!file || !type || !VALID_TYPES.includes(type)) {
+    return NextResponse.json(
+      { error: "Required fields: file (binary), type (SCREENSHOT|VIDEO|TRACE|REPORT)" },
+      { status: 422 },
+    );
+  }
+
+  const { url } = await uploadArtifact(
     executionId,
-    `${Date.now()}-${name}`,
+    file.name,
+    file,
+    file.type || "application/octet-stream",
   );
 
-  const uploadUrl = await getUploadUrl(r2Key, mimeType);
-
   const artifact = await db.artifact.create({
-    data: { executionId, type, name, r2Key, size, mimeType, testName },
+    data: {
+      executionId,
+      type: type as ArtifactType,
+      name: file.name,
+      storageUrl: url,
+      size: file.size,
+      mimeType: file.type || "application/octet-stream",
+      testName: testName ?? undefined,
+    },
   });
 
-  return NextResponse.json({ data: { artifact, uploadUrl } }, { status: 201 });
+  return NextResponse.json({ data: artifact }, { status: 201 });
 }
